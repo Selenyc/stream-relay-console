@@ -1,0 +1,44 @@
+[package]
+name = "remote-stream-console"
+version = "1.0.1"
+description = "远程串流控制台：Osmium / Apollo 双引擎、Tailscale 组网与云端中继的本机控制中心"
+authors = ["Selenyc"]
+edition = "2021"
+rust-version = "1.80"
+
+[lib]
+name = "remote_stream_console_lib"
+crate-type = ["rlib"]
+
+[[bin]]
+name = "remote-stream-console"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+encoding_rs = "0.8"
+regex = "1"
+base64 = "0.22"
+chrono = "0.4"
+tempfile = "3"
+reqwest = { version = "0.12", default-features = false, features = ["native-tls"] }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_SystemInformation", "Win32_UI_Shell", "Win32_Storage_FileSystem"] }
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "unwind"
+strip = true

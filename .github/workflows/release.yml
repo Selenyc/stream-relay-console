@@ -1,0 +1,138 @@
+name: Draft Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      commit: ${{ steps.release-commit.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check that the tag commit belongs to main
+        id: release-commit
+        run: |
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $sha = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "sha=$sha" >> $env:GITHUB_OUTPUT
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          architecture: x64
+      - name: Check release tag and versions
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node scripts/pack-release.mjs --check --tag $env:TAG
+      - name: Install Rust stable (Windows x64)
+        run: rustup default stable-x86_64-pc-windows-msvc
+      - name: Install frontend dependencies
+        working-directory: console
+        run: npm ci
+      - name: Test frontend
+        working-directory: console
+        run: npm test
+      - name: Build frontend
+        working-directory: console
+        run: npm run build
+      - name: Test Rust backend
+        working-directory: console/src-tauri
+        run: cargo test --locked
+      - name: Build release with embedded frontend
+        working-directory: console/src-tauri
+        shell: pwsh
+        run: |
+          # 路径重映射：避免 EXE 的 panic 位置与调试信息里残留构建机用户名与目录
+          $flags = @(
+            "--remap-path-prefix=$env:GITHUB_WORKSPACE=/src",
+            "--remap-path-prefix=$env:USERPROFILE=/home/build"
+          )
+          if ($env:CARGO_HOME) { $flags += "--remap-path-prefix=$env:CARGO_HOME=/cargo" }
+          $env:RUSTFLAGS = ($flags -join ' ')
+          cargo build --release --locked --features custom-protocol
+      - name: Build portable ZIP
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node scripts/pack-release.mjs --tag $env:TAG
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-assets
+          path: |
+            dist/release/stream-relay-console-*-windows-x64-portable.zip
+            dist/release/SHA256SUMS.txt
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-assets
+          path: dist/release
+      - name: Verify assets and create a draft
+        shell: bash
+        working-directory: dist/release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUILT_COMMIT: ${{ needs.build.outputs.commit }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          zip="stream-relay-console-${TAG}-windows-x64-portable.zip"
+          digest=$(sha256sum --binary -- "$zip" | cut -d ' ' -f 1)
+          if ! printf '%s  %s\n' "$digest" "$zip" | cmp - SHA256SUMS.txt; then
+            echo "::error::Release asset checksum mismatch"
+            exit 1
+          fi
+          sha256sum --check --strict SHA256SUMS.txt
+
+          tagged_commit=$(gh api "repos/$GH_REPO/commits/$TAG" --jq '.sha')
+          if [[ "$tagged_commit" != "$BUILT_COMMIT" ]]; then
+            echo "::error::Release tag no longer points to the built commit"
+            exit 1
+          fi
+
+          state=$(gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" |
+            jq -r --arg tag "$TAG" '
+              [.[][] | select(.tag_name == $tag)] |
+              if any(.[]; .draft == false) then "published"
+              elif length == 1 then "draft"
+              elif length == 0 then "missing"
+              else error("Multiple drafts match the release tag") end
+            ')
+          case "$state" in
+            published)
+              echo "::error::Release $TAG is already published"
+              exit 1
+              ;;
+            draft)
+              echo "::error::A draft for $TAG already exists. Review or remove it before retrying."
+              exit 1
+              ;;
+            missing)
+              gh release create "$TAG" --draft --verify-tag --title "$TAG" --generate-notes "$zip" SHA256SUMS.txt
+              ;;
+            *)
+              echo "::error::Could not determine the state of release $TAG"
+              exit 1
+              ;;
+          esac

@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          architecture: x64
+      - name: Install Rust stable (Windows x64)
+        run: rustup default stable-x86_64-pc-windows-msvc
+      - name: Install frontend dependencies
+        working-directory: console
+        run: npm ci
+      - name: Test frontend
+        working-directory: console
+        run: npm test
+      - name: Build frontend
+        working-directory: console
+        run: npm run build
+      - name: Test Rust backend
+        working-directory: console/src-tauri
+        run: cargo test --locked
+      - name: Build release with embedded frontend
+        working-directory: console/src-tauri
+        run: cargo build --release --locked --features custom-protocol
+      - name: Build portable ZIP
+        run: node scripts/pack-release.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-x64-portable
+          path: |
+            dist/release/stream-relay-console-*-windows-x64-portable.zip
+            dist/release/SHA256SUMS.txt
+          if-no-files-found: error

@@ -1,0 +1,29 @@
+# 依赖与构建产物
+node_modules/
+console/node_modules/
+console/dist/
+console/src-tauri/target/
+console/src-tauri/gen/
+dist/
+
+# 本机配置与运行日志
+console/config.json
+console/logs/
+*.log
+
+# 第三方安装包与备份（自行从官方渠道获取，不入库）
+apollo-installer/
+osmium-installer/
+backup/
+
+# 二进制与快捷方式
+*.exe
+*.apk
+*.lnk
+
+# 编辑器与系统
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

@@ -1,0 +1,21 @@
+{
+  "aliyunHost": "relay.example.com",
+  "aliyunUser": "ubuntu",
+  "sshKeyPath": "",
+  "tailscaleCli": "C:\\Program Files\\Tailscale\\tailscale.exe",
+  "apolloLogPath": "C:\\Program Files\\Apollo\\config\\sunshine.log",
+  "apolloWebUrl": "https://localhost:47990",
+  "activeEngine": "osmium",
+  "osmiumServiceLogDir": "C:\\ProgramData\\Osmium\\ServiceProfile\\logs",
+  "osmiumUiLogDir": "",
+  "osmiumInstallDir": "",
+  "relayPort": 40000,
+  "domesticEndpointPrefixes": [
+    "203.0."
+  ],
+  "relayNodeName": "relay-node",
+  "knownPeers": [
+    "mobile-phone",
+    "tablet-client"
+  ]
+}
